@@ -77,6 +77,8 @@ to the devices, the sandbox settings, and what is and is not protected.
 | Logitech G915 TKL | Lightspeed receiver `046d:c545` | Tested |
 | SteelSeries Arctis 7 (2019) | USB dongle `1038:12ad` | Tested |
 | HyperX Cloud III Wireless | USB dongle `03f0:05b7` (also `03f0:0c9d`) | Tested (requests from HyperHeadset) |
+| HyperX Cloud III S Wireless | USB dongle `03f0:06be` (also `03f0:02cc`) | Tested on `06be` (requests from HyperHeadset) |
+| Ninjutso Sora V2 | 4K/1K dongle `1915:ae1c` (cable `1915:ae11`) | Tested on the dongle (request from Sora_tray) |
 | Other Logitech HID++ 2.0 devices with battery feature `0x1000`, `0x1001` or `0x1004` (Unifying, Bolt, Lightspeed, cable or Bluetooth) | | Should work, untested |
 | SteelSeries Arctis 7 (2017), 1 Wireless, 7P, 7X, 9, 7+, 7P+, 7X+, Nova 3P/3X Wireless, Nova 5/5X, Nova 7/7X/7P (all revisions), Nova Pro Wireless | USB dongle or base station | Should work, untested (requests from HeadsetControl) |
 | Logitech G533, G535, G633, G635, G733, G933, G935, G PRO, G PRO X, G PRO X 2 headsets | USB dongle | Should work, untested (HID++ feature `0x1F20`, as Solaar reads it) |
@@ -230,7 +232,9 @@ The HID++ 2.0 battery features and the Li-ion voltage-to-percent curve
 come from [Solaar](https://github.com/pwr-Solaar/Solaar). The Arctis and
 HyperX status requests and the Logitech headset product ids come from
 [HeadsetControl](https://github.com/Sapd/HeadsetControl). The HyperX Cloud III
-Wireless requests come from [HyperHeadset](https://github.com/LennardKittner/HyperHeadset).
+and Cloud III S Wireless requests come from [HyperHeadset](https://github.com/LennardKittner/HyperHeadset).
+The Ninjutso Sora V2 request comes from
+[Sora_tray](https://github.com/Fan4Metal/Sora_tray).
 This plugin reimplements the few requests it needs and contains no code from
 any of these projects.
 

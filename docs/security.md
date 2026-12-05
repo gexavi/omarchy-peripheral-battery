@@ -92,7 +92,7 @@ The replies hold the charge, a charging flag and a "headset off" flag. See
 `ARCTIS_MODELS` in `service/peripheral-battery` for the byte layout of each.
 
 **HyperX** (vendor `03f0`): status requests taken from HeadsetControl (and,
-for the Cloud III Wireless, HyperHeadset), on the
+for the Cloud III and Cloud III S Wireless, HyperHeadset), on the
 interface that carries the report id they use. Each reply is matched on the
 echo of its request.
 
@@ -101,6 +101,14 @@ echo of its request.
 | Cloud II Wireless | `06 ff bb 02` (charge), `06 ff bb 03` (charging), padded to 52 bytes |
 | Cloud Alpha Wireless | `21 bb 03` (connection), `21 bb 0c` (charging), `21 bb 0b` (charge), padded to 31 bytes |
 | Cloud III Wireless | `66 82` (connection), `66 89` (charge), `66 8a` (charging), padded to 62 bytes |
+| Cloud III S Wireless | `0c 02 03 01 00 02` (connection), `0c 02 03 01 00 06` (charge), `0c 02 03 01 00 48` (charging), padded to 64 bytes |
+
+**Ninjutso Sora V2** (vendor `1915`, dongle `ae1c` or cable `ae11`): one
+status request taken from Sora_tray, on the vendor interface (usage page
+`0xffa0`). It is a feature report: `05 15 00 00 01` padded to 32 bytes is set
+with `HIDIOCSFEATURE`, then feature report `05` is read back with
+`HIDIOCGFEATURE`. The reply must echo `05 15`; it carries the charge,
+charging and online flags.
 
 **Kernel batteries** (`/sys/class/power_supply`, entries with
 `SCOPE=Device`): read-only attributes. The service sends nothing to these

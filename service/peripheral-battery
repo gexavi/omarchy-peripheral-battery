@@ -11,14 +11,16 @@ Supported:
     or connected directly, via features 0x1004, 0x1000 or 0x1001.
   * SteelSeries Arctis wireless headsets (Arctis 1, 7, 7+, 9, Nova 3P/5/7,
     Nova Pro Wireless), with the status requests HeadsetControl uses.
-  * HyperX Cloud II, Cloud III and Cloud Alpha Wireless headsets, with the
-    status requests HeadsetControl and HyperHeadset use.
+  * HyperX Cloud II, Cloud III, Cloud III S and Cloud Alpha Wireless
+    headsets, with the status requests HeadsetControl and HyperHeadset use.
+  * Ninjutso Sora V2 mice, with the feature report Sora_tray uses.
   * Any device battery the kernel exposes in /sys/class/power_supply
     (game controllers, Apple Magic devices, Logitech HID++ 1.0...).
 
 Standard library only, no third-party dependency.
 """
 
+import fcntl
 import json
 import os
 import re
@@ -532,7 +534,8 @@ def scan_arctis(node):
 # HyperX wireless headsets
 #
 # Requests from HeadsetControl (lib/devices/hyperx_*.hpp) and, for the
-# Cloud III Wireless, HyperHeadset; only the Cloud III Wireless is tested.
+# Cloud III and Cloud III S Wireless, HyperHeadset; only the Cloud III and
+# Cloud III S Wireless are tested.
 # Each reply is matched on the echo of the request, so an unrelated report
 # (a volume key, the dongle's own status) is never taken for an answer.
 
@@ -596,6 +599,25 @@ def _read_cloud_3_wireless(fd):
     return level[4], state, True
 
 
+def _read_cloud_3_s_wireless(fd):
+    # Requests from HyperHeadset (src/devices/cloud_iii_s_wireless.rs).
+    # Output report 0c, "02 03 01 00", then the command in byte 5, padded to
+    # 64 bytes. The reply echoes the first 6 bytes and carries the value in
+    # byte 6: 02 = connection (2: headset connected), 06 = charge in percent,
+    # 48 = charging (0 = no, 1 = charging, 2 = full). 0xff means no reading.
+    def ask(command):
+        req = bytes([0x0C, 0x02, 0x03, 0x01, 0x00, command])
+        reply = _hyperx_request(fd, req.ljust(64, b"\0"), req, 7)
+        return None if reply is None or reply[6] == 0xFF else reply[6]
+    if ask(0x02) != 0x02:
+        return None
+    level = ask(0x06)
+    if level is None or not 0 < level <= 100:
+        return None
+    charging = ask(0x48)
+    return level, {1: "charging", 2: "full"}.get(charging, "discharging"), True
+
+
 # product id -> (name, report id the interface must carry, reader)
 HYPERX_MODELS = {
     0x0696: ("HyperX Cloud II Wireless", 0x06, _read_cloud_2_wireless),
@@ -603,6 +625,8 @@ HYPERX_MODELS = {
     0x098D: ("HyperX Cloud Alpha Wireless", 0x21, _read_cloud_alpha_wireless),
     0x05B7: ("HyperX Cloud III Wireless", 0x66, _read_cloud_3_wireless), # Cloud 3 could be either of these depending on variant
     0x0C9D: ("HyperX Cloud III Wireless", 0x66, _read_cloud_3_wireless),
+    0x06BE: ("HyperX Cloud III S Wireless", 0x0C, _read_cloud_3_s_wireless),
+    0x02CC: ("HyperX Cloud III S Wireless", 0x0C, _read_cloud_3_s_wireless),
 }
 
 
@@ -741,6 +765,52 @@ def load_probe_state(path):
         return {}
 
 
+# Ninjutso Sora V2
+#
+# Request from Sora_tray (github.com/Fan4Metal/Sora_tray) and
+# Ninjutso_SoraV2-state: on the vendor interface (usage page 0xffa0), set
+# feature report 05 to "05 15 00 00 01", padded to 32 bytes, then get feature
+# report 05 back. Byte 9: charge in percent, byte 10: charging, byte 11: full,
+# byte 12: mouse online (clear when it sleeps or is switched off).
+
+NINJUTSO_VID = 0x1915
+NINJUTSO_MODELS = {
+    0xAE1C: "Ninjutso Sora V2",  # 4K/1K wireless dongle
+    0xAE11: "Ninjutso Sora V2",  # cable
+}
+NINJUTSO_REPORT_LEN = 32
+
+
+def _hidioc(nr, size):
+    # _IOC(_IOC_READ | _IOC_WRITE, 'H', nr, size)
+    return (3 << 30) | (size << 16) | (ord("H") << 8) | nr
+
+
+def is_ninjutso_node(node):
+    return (node.vid == NINJUTSO_VID and node.pid in NINJUTSO_MODELS
+            and b"\x06\xa0\xff" in node.descriptor and b"\x85\x05" in node.descriptor)
+
+
+def scan_ninjutso(node):
+    request = bytes([0x05, 0x15, 0x00, 0x00, 0x01]).ljust(NINJUTSO_REPORT_LEN, b"\0")
+    reply = bytearray(NINJUTSO_REPORT_LEN)
+    reply[0] = 0x05
+    with open(node.dev, "r+b", buffering=0) as f:
+        fcntl.ioctl(f.fileno(), _hidioc(0x06, NINJUTSO_REPORT_LEN), request)  # HIDIOCSFEATURE
+        time.sleep(0.1)
+        fcntl.ioctl(f.fileno(), _hidioc(0x07, NINJUTSO_REPORT_LEN), reply, True)  # HIDIOCGFEATURE
+    if reply[0] != 0x05 or reply[1] != 0x15 or not reply[12] or not 0 < reply[9] <= 100:
+        return []
+    state = "full" if reply[11] else "charging" if reply[10] else "discharging"
+    return [{
+        "key": f"ninjutso:{node.pid:04x}",
+        "name": NINJUTSO_MODELS[node.pid],
+        "kind": "mouse",
+        "level": reply[9],
+        "state": state,
+    }]
+
+
 def scan_node(node, probe):
     """Reads one node, unless it is too new or known to have nothing.
 
@@ -766,6 +836,9 @@ def scan_node(node, probe):
         else:
             devices, role = scan_hyperx(node), "hyperx"
         note = None if devices else "headset off or no reply"
+    elif is_ninjutso_node(node):
+        devices, role = scan_ninjutso(node), "ninjutso"
+        note = None if devices else "mouse off or no reply"
     else:
         devices, role, note = scan_hidpp(node)
 
@@ -805,7 +878,8 @@ def scan(previous=(), probe_state=None):
     seen = set()
     read_ids = set()
     for node in hidraw_nodes():
-        if not (is_hidpp_node(node) or is_arctis_node(node) or is_hyperx_node(node)):
+        if not (is_hidpp_node(node) or is_arctis_node(node) or is_hyperx_node(node)
+                or is_ninjutso_node(node)):
             continue
         seen.add(node.identity)
         probe = probe_state.setdefault(node.identity, {})
